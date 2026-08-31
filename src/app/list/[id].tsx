@@ -15,6 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useLists } from '../../context/ListContext';
+import AdBanner from '../../components/AdBanner';
 
 export default function ListDetailScreen() {
   // Get list ID from route params
@@ -296,6 +297,9 @@ export default function ListDetailScreen() {
           ))}
         </View>
       </ScrollView>
+
+      {/* Bottom AdMob Banner */}
+      <AdBanner />
     </View>
   );
 }

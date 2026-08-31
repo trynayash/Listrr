@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { ListProvider, useLists } from '../context/ListContext';
+import { AdConsentProvider } from '../context/AdConsentContext';
 import { StatusBar } from 'expo-status-bar';
 import { LogBox, View, ActivityIndicator, StyleSheet } from 'react-native';
 import AuthScreen from '../components/AuthScreen';
@@ -68,12 +69,14 @@ function AppContent() {
   );
 }
 
-// Entry layout wrapping the entire app in Auth and List state providers
+// Entry layout wrapping the entire app in Auth, List, and AdConsent state providers
 export default function RootLayout() {
   return (
     <AuthProvider>
       <ListProvider>
-        <AppContent />
+        <AdConsentProvider>
+          <AppContent />
+        </AdConsentProvider>
       </ListProvider>
     </AuthProvider>
   );

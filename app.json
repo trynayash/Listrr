@@ -11,7 +11,10 @@
       "bundleIdentifier": "com.listrr.app",
       "buildNumber": "1",
       "supportsTablet": true,
-      "icon": "./assets/Branding/logo.png"
+      "icon": "./assets/Branding/logo.png",
+      "infoPlist": {
+        "NSUserTrackingUsageDescription": "Listrr uses this identifier to deliver personalized ads tailored to your preferences."
+      }
     },
     "android": {
       "package": "com.listrr.app",
@@ -22,7 +25,10 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "com.google.android.gms.permission.AD_ID"
+      ]
     },
     "web": {
       "output": "static",
@@ -42,6 +48,20 @@
         "expo-image-picker",
         {
           "photosPermission": "Listrr needs access to your photos to allow uploading custom profile pictures."
+        }
+      ],
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "Listrr uses this identifier to deliver personalized ads tailored to your preferences."
+        }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "userTrackingUsageDescription": "Listrr uses this identifier to deliver personalized ads tailored to your preferences."
         }
       ]
     ],
