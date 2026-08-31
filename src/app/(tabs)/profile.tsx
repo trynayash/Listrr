@@ -17,14 +17,34 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useLists } from '../../context/ListContext';
 import { useAuth } from '../../context/AuthContext';
+import { useAdConsent } from '../../context/AdConsentContext';
 
 const MAX_AVATAR_SIZE_BYTES = 500 * 1024; // 500 KB limit
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, username, email, avatarUrl, signOut, updateAvatar, deleteAccount } = useAuth();
+  const { openPrivacyOptions, canPersonalizeAds, isPrivacyOptionsAvailable } = useAdConsent();
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  const handleManageAdPrivacy = async () => {
+    if (isPrivacyOptionsAvailable) {
+      await openPrivacyOptions();
+    } else {
+      const statusText = canPersonalizeAds
+        ? 'Personalized Ads: Enabled (tailored to your preferences).'
+        : 'Personalized Ads: Disabled (generic, non-personalized ads only).';
+      
+      const message = `${statusText}\n\nYou can manage ad tracking permissions from your device settings.`;
+      
+      if (Platform.OS === 'web') {
+        alert(message);
+      } else {
+        Alert.alert('Ad Privacy & Consent', message, [{ text: 'OK' }]);
+      }
+    }
+  };
   
   // Get lists state and dark mode handlers from context
   const {
@@ -409,7 +429,7 @@ export default function ProfileScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* App preferences settings (Dark mode toggle) */}
+      {/* App preferences settings (Dark mode toggle & Ad Privacy) */}
       <Text style={[styles.sectionTitle, dynamicStyles.textSecondary]}>
         Preferences
       </Text>
@@ -432,6 +452,36 @@ export default function ProfileScreen() {
             thumbColor={isDarkMode ? '#FFFFFF' : '#F4F3F4'}
           />
         </View>
+
+        <View style={[styles.divider, dynamicStyles.divider]} />
+
+        {/* Ad Privacy & Consent Settings (Google Play & App Store CMP Requirement) */}
+        <TouchableOpacity
+          style={styles.settingRow}
+          onPress={handleManageAdPrivacy}
+          activeOpacity={0.7}
+        >
+          <View style={styles.settingLabelGroup}>
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={20}
+              color="#208AEF"
+            />
+            <Text style={[styles.settingLabel, dynamicStyles.textPrimary]}>
+              Ad Privacy & Consent
+            </Text>
+          </View>
+          <View style={styles.settingLabelGroup}>
+            <Text style={[styles.infoValue, dynamicStyles.textSecondary, { fontSize: 13 }]}>
+              {canPersonalizeAds ? 'Personalized' : 'Standard'}
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={dynamicStyles.textSecondary.color}
+            />
+          </View>
+        </TouchableOpacity>
       </View>
 
       {/* Navigation link to view archived lists */}

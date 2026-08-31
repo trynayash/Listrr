@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLists } from '../../context/ListContext';
 import { List } from '../../types/list';
 import { ListSearchIndex } from '../../utils/searchIndex';
+import AdBanner from '../../components/AdBanner';
 
 // Individual list card component (memoized to prevent unnecessary re-renders)
 const ListCard = React.memo(({ 
@@ -278,6 +279,9 @@ export default function ArchivedListsScreen() {
             )}
           </ScrollView>
         )}
+
+        {/* AdMob Banner Container */}
+        <AdBanner />
       </SafeAreaView>
     </GestureHandlerRootView>
   );

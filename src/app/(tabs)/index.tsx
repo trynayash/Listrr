@@ -22,6 +22,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLists } from '../../context/ListContext';
 import { List } from '../../types/list';
 import { ListSearchIndex } from '../../utils/searchIndex';
+import AdBanner from '../../components/AdBanner';
 
 // Render card component for each individual list
 const ListCard = React.memo(({ 
@@ -327,6 +328,9 @@ export default function ListsScreen() {
             )}
           </ScrollView>
         )}
+
+        {/* AdMob Banner Container */}
+        <AdBanner />
       </SafeAreaView>
     </GestureHandlerRootView>
   );
