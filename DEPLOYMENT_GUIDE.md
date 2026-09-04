@@ -26,11 +26,15 @@ This guide walks you through setting up your **Supabase Database with Realtime s
 3. Open [`supabase/schema.sql`](./supabase/schema.sql) in this repository, copy all the SQL content, and paste it into the Supabase SQL editor.
 4. Click **Run** (or press `Ctrl+Enter`).
    - Enables `uuid-ossp` and `pgcrypto` extensions for reliable UUID generation.
-   - Creates the `profiles` table to store user metadata and avatars.
+   - Creates the `profiles` table to store user metadata and avatars with private RLS isolation (`auth.uid() = id`).
    - Creates the `lists` and `list_items` tables scoped to `user_id`.
    - Sets up foreign keys with cascading deletes and updated_at triggers.
-   - Configures strict multi-tenant Row Level Security (RLS) policies (`auth.uid() = user_id`).
+   - Sets up composite index `idx_lists_id_user_id` for accelerated RLS subquery execution.
+   - Enforces field length constraints to guard against payload inflation and DoS.
+   - Registers `public.delete_user_account()` RPC for atomic Apple App Store 5.1.1(v) account deletion.
+   - Registers `public.reorder_user_lists()` RPC for fast atomic batch position updates.
    - Configures `REPLICA IDENTITY FULL` and adds tables to the `supabase_realtime` publication.
+
 
 ### Step 3: Configure Instant Sign-Up (Disable Email Confirmation)
 To allow users to sign up and start using their private lists immediately without waiting for verification emails:

@@ -11,6 +11,8 @@ import {
   Alert,
   Image,
   Platform,
+  Modal,
+  SafeAreaView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -19,7 +21,7 @@ import { useLists } from '../../context/ListContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAdConsent } from '../../context/AdConsentContext';
 
-const MAX_AVATAR_SIZE_BYTES = 500 * 1024; // 500 KB limit
+const MAX_AVATAR_SIZE_BYTES = 200 * 1024; // 200 KB limit for fast network transfers & no JWT bloat
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -27,6 +29,8 @@ export default function ProfileScreen() {
   const { openPrivacyOptions, canPersonalizeAds, isPrivacyOptionsAvailable } = useAdConsent();
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+
 
   const handleManageAdPrivacy = async () => {
     if (isPrivacyOptionsAvailable) {
@@ -167,7 +171,7 @@ export default function ProfileScreen() {
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.6,
+        quality: 0.5,
         base64: true,
       });
 
@@ -183,15 +187,16 @@ export default function ProfileScreen() {
         estimatedSizeBytes = Math.round(selectedAsset.base64.length * 0.75);
       }
 
-      // Enforce 500 KB limit strictly
+      // Enforce 200 KB limit strictly for performance & mobile network efficiency
       if (estimatedSizeBytes > MAX_AVATAR_SIZE_BYTES) {
         const sizeInKb = (estimatedSizeBytes / 1024).toFixed(0);
-        const errorMsg = `Image size (${sizeInKb} KB) exceeds the 500 KB limit. Please choose a smaller image.`;
+        const errorMsg = `Image size (${sizeInKb} KB) exceeds the 200 KB limit. Please choose a smaller or cropped photo.`;
         setAvatarError(errorMsg);
         if (Platform.OS === 'web') alert(errorMsg);
         else Alert.alert('Image Too Large', errorMsg);
         return;
       }
+
 
       setIsUpdatingAvatar(true);
 
@@ -222,10 +227,12 @@ export default function ProfileScreen() {
   };
 
   return (
-    <ScrollView
-      style={[styles.container, dynamicStyles.container]}
-      contentContainerStyle={styles.content}
-    >
+    <>
+      <ScrollView
+        style={[styles.container, dynamicStyles.container]}
+        contentContainerStyle={styles.content}
+      >
+
       {/* Profile avatar with edit badge & user info */}
       <View style={styles.profileHeader}>
         <View style={styles.avatarWrapper}>
@@ -282,8 +289,9 @@ export default function ProfileScreen() {
         {/* Change / Remove photo action row */}
         <View style={styles.avatarActionsRow}>
           <TouchableOpacity onPress={handlePickAvatar} style={styles.avatarActionBtn}>
-            <Text style={styles.avatarActionText}>Change Photo (max 500KB)</Text>
+            <Text style={styles.avatarActionText}>Change Photo (max 200KB)</Text>
           </TouchableOpacity>
+
           {avatarUrl && (
             <>
               <Text style={styles.avatarActionDivider}>•</Text>
@@ -566,10 +574,89 @@ export default function ProfileScreen() {
             Row-Level Security Active
           </Text>
         </View>
+        <View style={[styles.divider, dynamicStyles.divider]} />
+        <TouchableOpacity
+          style={styles.infoRow}
+          onPress={() => setShowPrivacyModal(true)}
+          activeOpacity={0.7}
+        >
+          <View style={styles.settingLabelGroup}>
+            <Ionicons name="document-text-outline" size={20} color="#208AEF" />
+            <Text style={[styles.infoLabel, dynamicStyles.textPrimary]}>
+              Privacy Policy & Terms
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={dynamicStyles.textSecondary.color} />
+        </TouchableOpacity>
       </View>
     </ScrollView>
-  );
+
+    {/* In-App Privacy Policy & Terms of Service Modal (Store Review & Transparency) */}
+    <Modal
+      visible={showPrivacyModal}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={() => setShowPrivacyModal(false)}
+    >
+      <SafeAreaView style={[styles.modalContainer, { backgroundColor: isDarkMode ? '#121212' : '#FFFFFF' }]}>
+        <View style={[styles.modalHeader, { borderBottomColor: dynamicStyles.divider.backgroundColor }]}>
+          <Text style={[styles.modalTitle, dynamicStyles.textPrimary]}>Legal & Privacy</Text>
+          <TouchableOpacity
+            onPress={() => setShowPrivacyModal(false)}
+            style={styles.modalCloseBtn}
+          >
+            <Text style={styles.modalCloseText}>Done</Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.modalContent} showsVerticalScrollIndicator={true}>
+          <Text style={[styles.policyHeader, dynamicStyles.textPrimary]}>Listrr Privacy Policy & Data Safety</Text>
+          <Text style={[styles.policyDate, dynamicStyles.textSecondary]}>Last Updated: September 2026</Text>
+
+          <Text style={[styles.policySectionTitle, dynamicStyles.textPrimary]}>1. Multi-Tenant Data Isolation & Storage</Text>
+          <Text style={[styles.policyBody, dynamicStyles.textSecondary]}>
+            Listrr is engineered with strict multi-tenant architecture. Your personal lists, checklist items, and profile details are completely isolated using PostgreSQL Row Level Security (RLS). Other users cannot access, query, or view your records.
+          </Text>
+
+          <Text style={[styles.policySectionTitle, dynamicStyles.textPrimary]}>2. Information We Collect</Text>
+          <Text style={[styles.policyBody, dynamicStyles.textSecondary]}>
+            • Account Information: Your email or username and login credentials necessary to maintain your authenticated session.
+            {"\n\n"}• User Content: Titles, tags, items, and completion statuses created within your private lists.
+            {"\n\n"}• Advertising Identifiers: When consent is granted (via Apple App Tracking Transparency on iOS or Google Play Advertising ID on Android), Google AdMob collects advertising identifiers to provide tailored advertisements.
+          </Text>
+
+          <Text style={[styles.policySectionTitle, dynamicStyles.textPrimary]}>3. Data Protection & Encryption</Text>
+          <Text style={[styles.policyBody, dynamicStyles.textSecondary]}>
+            All network communication between Listrr and our backend database is strictly encrypted in transit using industry-standard Transport Layer Security (TLS 1.3 / HTTPS). Database storage is encrypted at rest.
+          </Text>
+
+          <Text style={[styles.policySectionTitle, dynamicStyles.textPrimary]}>4. Self-Service Account & Data Deletion</Text>
+          <Text style={[styles.policyBody, dynamicStyles.textSecondary]}>
+            In compliance with Apple App Store Guideline 5.1.1(v) and Google Play Data Safety policies, you have the right to delete your account at any time. Tapping "Delete Account & Data" in the Profile screen permanently removes your user account, lists, checklist items, and profile records immediately without retention.
+          </Text>
+
+          <Text style={[styles.policySectionTitle, dynamicStyles.textPrimary]}>5. Advertising & User Consent Choices</Text>
+          <Text style={[styles.policyBody, dynamicStyles.textSecondary]}>
+            Listrr integrates Google Mobile Ads (AdMob) to support free app features. We comply with European GDPR standards and the Google User Messaging Platform (UMP). You can inspect and alter your consent preferences at any time under "Ad Privacy & Consent".
+          </Text>
+
+          <Text style={[styles.policySectionTitle, dynamicStyles.textPrimary]}>6. Terms of Service</Text>
+          <Text style={[styles.policyBody, dynamicStyles.textSecondary]}>
+            Listrr is provided "as is" for personal productivity and task management. You agree to use the service in compliance with all applicable laws and regulations.
+          </Text>
+
+          <View style={styles.modalFooter}>
+            <Text style={[styles.modalFooterText, dynamicStyles.textSecondary]}>
+              Listrr • Private Multi-Tenant Workspace
+            </Text>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  </>
+);
 }
+
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
@@ -664,4 +751,23 @@ const styles = StyleSheet.create({
   aboutBrandTitle: { fontSize: 16, fontWeight: '700' },
   aboutBrandSubtitle: { fontSize: 12, marginTop: 1 },
   divider: { height: 1, marginVertical: 10 },
-});
+  modalContainer: { flex: 1 },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '700' },
+  modalCloseBtn: { paddingVertical: 4, paddingHorizontal: 8 },
+  modalCloseText: { fontSize: 16, color: '#208AEF', fontWeight: '600' },
+  modalContent: { padding: 20, paddingBottom: 40 },
+  policyHeader: { fontSize: 22, fontWeight: '800', marginBottom: 4 },
+  policyDate: { fontSize: 13, marginBottom: 20 },
+  policySectionTitle: { fontSize: 16, fontWeight: '700', marginTop: 16, marginBottom: 8 },
+  policyBody: { fontSize: 14, lineHeight: 22 },
+  modalFooter: { marginTop: 32, alignItems: 'center', paddingVertical: 12 },
+  modalFooterText: { fontSize: 12, fontWeight: '500' },
+});

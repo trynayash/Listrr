@@ -92,3 +92,27 @@ export const supabase =
 if (process.env.NODE_ENV !== 'production') {
   globalThis.__supabaseClientInstance = supabase;
 }
+
+/**
+ * Executes an async promise with a maximum timeout to prevent network operations
+ * from hanging indefinitely on poor mobile network conditions.
+ */
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number = 10000,
+  fallbackErrorMsg: string = 'Network request timed out. Please check your connection.'
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(fallbackErrorMsg));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+

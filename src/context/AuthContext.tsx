@@ -90,6 +90,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(initialSession?.user ?? null);
           const metaAvatar = initialSession?.user?.user_metadata?.avatar_url || null;
           setAvatarUrl(metaAvatar);
+
+          // If user exists, also check profiles table for custom avatar to avoid JWT bloat
+          if (initialSession?.user?.id) {
+            try {
+              const { data: profData } = await supabase
+                .from('profiles')
+                .select('avatar_url')
+                .eq('id', initialSession.user.id)
+                .single();
+              if (isMounted && profData?.avatar_url) {
+                setAvatarUrl(profData.avatar_url);
+              }
+            } catch (pErr) {
+              // Non-blocking fallback
+            }
+          }
         }
       } catch (err) {
         console.error('Unexpected auth initialization error:', err);
@@ -105,12 +121,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isSupabaseConfigured) return;
 
     // Listen for real-time auth changes (Sign in, Sign out, Token refresh)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, currentSession) => {
       if (isMounted) {
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
         const metaAvatar = currentSession?.user?.user_metadata?.avatar_url || null;
         setAvatarUrl(metaAvatar);
+
+        if (currentSession?.user?.id) {
+          try {
+            const { data: profData } = await supabase
+              .from('profiles')
+              .select('avatar_url')
+              .eq('id', currentSession.user.id)
+              .single();
+            if (isMounted && profData?.avatar_url) {
+              setAvatarUrl(profData.avatar_url);
+            }
+          } catch {
+            // Safe fallback
+          }
+        }
+
         setIsLoading(false);
       }
     });
@@ -127,12 +159,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { error: new Error('Supabase database is not configured. Please check your .env file.') };
     }
 
-    const emailToUse = normalizeAuthEmail(identifier);
+    const cleanIdentifier = identifier.trim();
+    const cleanPassword = password.trim();
+
+    if (!cleanIdentifier || !cleanPassword) {
+      return { error: new Error('Please enter both identifier and password.') };
+    }
+
+    if (cleanPassword.length > 128) {
+      return { error: new Error('Password exceeds maximum length.') };
+    }
+
+    const emailToUse = normalizeAuthEmail(cleanIdentifier);
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: emailToUse,
-        password,
+        password: cleanPassword,
       });
 
       if (error) {
@@ -141,7 +184,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setSession(data.session);
       setUser(data.user);
-      setAvatarUrl(data.user?.user_metadata?.avatar_url || null);
+      
+      // Load avatar from profiles table
+      if (data.user?.id) {
+        try {
+          const { data: profData } = await supabase
+            .from('profiles')
+            .select('avatar_url')
+            .eq('id', data.user.id)
+            .single();
+          if (profData?.avatar_url) {
+            setAvatarUrl(profData.avatar_url);
+          } else {
+            setAvatarUrl(data.user?.user_metadata?.avatar_url || null);
+          }
+        } catch {
+          setAvatarUrl(data.user?.user_metadata?.avatar_url || null);
+        }
+      }
+
       return { error: null };
     } catch (err: any) {
       return { error: err instanceof Error ? err : new Error(String(err)) };
@@ -158,13 +219,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { error: new Error('Supabase database is not configured. Please check your .env file.') };
     }
 
-    const emailToUse = normalizeAuthEmail(identifier);
-    const resolvedUsername = usernameInput?.trim() || identifier.trim().split('@')[0];
+    const cleanIdentifier = identifier.trim();
+    const cleanPassword = password.trim();
+
+    if (!cleanIdentifier || !cleanPassword) {
+      return { error: new Error('Please enter both identifier and password.') };
+    }
+
+    if (cleanPassword.length < 6) {
+      return { error: new Error('Password must be at least 6 characters long.') };
+    }
+
+    if (cleanPassword.length > 128) {
+      return { error: new Error('Password exceeds maximum length (128 characters).') };
+    }
+
+    const emailToUse = normalizeAuthEmail(cleanIdentifier);
+    const resolvedUsername = (usernameInput?.trim() || cleanIdentifier.split('@')[0]).slice(0, 50);
 
     try {
       const { data, error } = await supabase.auth.signUp({
         email: emailToUse,
-        password,
+        password: cleanPassword,
         options: {
           data: {
             username: resolvedUsername,
@@ -188,7 +264,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // If user was created, immediately attempt sign-in to bypass any confirmation blocks
       const signInResult = await supabase.auth.signInWithPassword({
         email: emailToUse,
-        password,
+        password: cleanPassword,
       });
 
       if (signInResult.error) {
@@ -211,7 +287,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Update Profile Picture Avatar
+  // Update Profile Picture Avatar safely (prevents JWT 431 header overflow)
   const updateAvatar = useCallback(async (newAvatar: string | null): Promise<{ error: Error | null }> => {
     setAvatarUrl(newAvatar);
 
@@ -220,18 +296,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      // 1. Update user metadata in Supabase Auth
-      const { data: updateData, error: updateError } = await supabase.auth.updateUser({
-        data: { avatar_url: newAvatar },
-      });
-
-      if (updateError) {
-        console.warn('Failed to update user auth metadata avatar:', updateError.message);
-      } else if (updateData?.user) {
-        setUser(updateData.user);
-      }
-
-      // 2. Sync to profiles table
+      // 1. Sync to profiles table directly (stores full data without bloating auth token)
       const { error: profileError } = await supabase
         .from('profiles')
         .upsert({
@@ -242,6 +307,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (profileError) {
         console.warn('Note: profiles table update failed (may not be migrated yet):', profileError.message);
+      }
+
+      // 2. Only update user auth metadata if newAvatar is a short URL (not large base64 data URI)
+      // Storing large base64 in metadata embeds it into every JWT token, exceeding HTTP header size limits (431 error)
+      const isShortUrl = !newAvatar || (!newAvatar.startsWith('data:') && newAvatar.length < 1000);
+      if (isShortUrl) {
+        const { data: updateData, error: updateError } = await supabase.auth.updateUser({
+          data: { avatar_url: newAvatar },
+        });
+
+        if (updateError) {
+          console.warn('Note: auth metadata update warning:', updateError.message);
+        } else if (updateData?.user) {
+          setUser(updateData.user);
+        }
       }
 
       return { error: null };
@@ -274,22 +354,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       if (isSupabaseConfigured) {
-        // 1. Delete all user lists (cascade deletes list_items)
-        await supabase.from('lists').delete().eq('user_id', userId);
+        // 1. Attempt atomic delete via database RPC (deletes auth.users which cascades to all tables)
+        let rpcSucceeded = false;
+        try {
+          const { error: rpcError } = await supabase.rpc('delete_user_account');
+          if (!rpcError) {
+            rpcSucceeded = true;
+          } else {
+            console.warn('delete_user_account RPC returned error, using direct table fallback:', rpcError.message);
+          }
+        } catch (rpcErr) {
+          console.warn('RPC invocation failed, using direct table fallback:', rpcErr);
+        }
 
-        // 2. Delete user profile
-        await supabase.from('profiles').delete().eq('id', userId);
+        // 2. Fallback if RPC is not yet registered in database
+        if (!rpcSucceeded) {
+          await supabase.from('lists').delete().eq('user_id', userId);
+          await supabase.from('profiles').delete().eq('id', userId);
+        }
       }
 
-      // 3. Clear cached storage
+      // 3. Clear cached storage completely
       try {
         const AsyncStorage = require('@react-native-async-storage/async-storage').default;
         await AsyncStorage.removeItem(`@listrr_cached_lists_v2_${userId}`);
+        await AsyncStorage.removeItem('@listrr_cached_lists_v2_guest');
       } catch (storageErr) {
         console.warn('Failed to clear cached storage on account deletion:', storageErr);
       }
 
-      // 4. Sign out
+      // 4. Sign out cleanly
       await signOut();
 
       return { error: null };

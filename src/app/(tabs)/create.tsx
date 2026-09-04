@@ -75,23 +75,29 @@ export default function CreateScreen() {
 
   // Save new list
   const handleSave = () => {
-    if (!title.trim()) return;
+    const cleanTitle = title.trim().slice(0, 255);
+    if (!cleanTitle) return;
 
     const stringItems = items
-      .map((item) => item.text.trim())
+      .map((item) => item.text.trim().slice(0, 5000))
       .filter((text) => text.length > 0);
 
-    const tagValue = tag.trim() || undefined;
+    const tagValue = tag.trim().slice(0, 50) || undefined;
 
     addList(
-      title.trim(),
+      cleanTitle,
       type,
       tagValue,
       stringItems
     );
 
+    setTitle('');
+    setTag('');
+    setItems([{ id: Date.now().toString(), text: '', isCompleted: false }]);
+
     router.push('/(tabs)');
   };
+
 
   return (
     <KeyboardAvoidingView

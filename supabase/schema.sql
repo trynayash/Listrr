@@ -102,6 +102,41 @@ CREATE INDEX IF NOT EXISTS idx_lists_position ON public.lists (position);
 CREATE INDEX IF NOT EXISTS idx_list_items_list_id ON public.list_items (list_id);
 CREATE INDEX IF NOT EXISTS idx_list_items_position ON public.list_items (position);
 
+-- Field Length Constraints (Protects against payload inflation & DoS)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints 
+    WHERE table_name = 'lists' AND constraint_name = 'chk_lists_title_len'
+  ) THEN
+    ALTER TABLE public.lists ADD CONSTRAINT chk_lists_title_len CHECK (char_length(title) <= 255 AND char_length(trim(title)) > 0);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints 
+    WHERE table_name = 'lists' AND constraint_name = 'chk_lists_tag_len'
+  ) THEN
+    ALTER TABLE public.lists ADD CONSTRAINT chk_lists_tag_len CHECK (char_length(tag) <= 50);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints 
+    WHERE table_name = 'list_items' AND constraint_name = 'chk_list_items_text_len'
+  ) THEN
+    ALTER TABLE public.list_items ADD CONSTRAINT chk_list_items_text_len CHECK (char_length(text) <= 5000);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints 
+    WHERE table_name = 'profiles' AND constraint_name = 'chk_profiles_username_len'
+  ) THEN
+    ALTER TABLE public.profiles ADD CONSTRAINT chk_profiles_username_len CHECK (char_length(username) <= 50);
+  END IF;
+EXCEPTION
+  WHEN others THEN NULL;
+END $$;
+
+
 -- Auto-update 'updated_at' column on update
 CREATE OR REPLACE FUNCTION public.handle_updated_at()
 RETURNS TRIGGER AS $$
@@ -138,7 +173,7 @@ DROP POLICY IF EXISTS "user_insert_profiles" ON public.profiles;
 
 CREATE POLICY "user_select_profiles" ON public.profiles
     FOR SELECT TO authenticated
-    USING (true);
+    USING (id = auth.uid());
 
 CREATE POLICY "user_update_profiles" ON public.profiles
     FOR UPDATE TO authenticated
@@ -242,6 +277,9 @@ ALTER TABLE public.profiles REPLICA IDENTITY FULL;
 ALTER TABLE public.lists REPLICA IDENTITY FULL;
 ALTER TABLE public.list_items REPLICA IDENTITY FULL;
 
+-- Composite index to accelerate RLS subqueries
+CREATE INDEX IF NOT EXISTS idx_lists_id_user_id ON public.lists (id, user_id);
+
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -265,3 +303,64 @@ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.list_items;
   END IF;
 END $$;
+
+
+-- ==============================================================================
+-- 7. ATOMIC ACCOUNT DELETION (Apple App Store Guideline 5.1.1(v))
+-- ==============================================================================
+-- Securely deletes the authenticated user from auth.users, cascading to all tables
+CREATE OR REPLACE FUNCTION public.delete_user_account()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  curr_uid UUID;
+BEGIN
+  curr_uid := auth.uid();
+  IF curr_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  -- Deleting from auth.users automatically cascade-deletes public.profiles, public.lists,
+  -- and public.list_items through FOREIGN KEY ... ON DELETE CASCADE constraints.
+  DELETE FROM auth.users WHERE id = curr_uid;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.delete_user_account() FROM public;
+GRANT EXECUTE ON FUNCTION public.delete_user_account() TO authenticated;
+
+
+-- ==============================================================================
+-- 8. ATOMIC BATCH LIST REORDERING
+-- ==============================================================================
+-- Updates positions for multiple lists in a single atomic transaction
+CREATE OR REPLACE FUNCTION public.reorder_user_lists(p_orders jsonb)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  item jsonb;
+  curr_uid UUID;
+BEGIN
+  curr_uid := auth.uid();
+  IF curr_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  FOR item IN SELECT * FROM jsonb_array_elements(p_orders)
+  LOOP
+    UPDATE public.lists
+    SET position = (item->>'position')::INTEGER
+    WHERE id = (item->>'id')::UUID AND user_id = curr_uid;
+  END LOOP;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.reorder_user_lists(jsonb) FROM public;
+GRANT EXECUTE ON FUNCTION public.reorder_user_lists(jsonb) TO authenticated;
+

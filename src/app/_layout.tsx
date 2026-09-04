@@ -5,6 +5,8 @@ import { AdConsentProvider } from '../context/AdConsentContext';
 import { StatusBar } from 'expo-status-bar';
 import { LogBox, View, ActivityIndicator, StyleSheet } from 'react-native';
 import AuthScreen from '../components/AuthScreen';
+import ErrorBoundary from '../components/ErrorBoundary';
+
 
 // Suppress legacy warning from third-party drag-and-drop dependency
 LogBox.ignoreLogs([
@@ -71,16 +73,20 @@ function AppContent() {
 
 // Entry layout wrapping the entire app in Auth, List, and AdConsent state providers
 export default function RootLayout() {
+
   return (
-    <AuthProvider>
-      <ListProvider>
-        <AdConsentProvider>
-          <AppContent />
-        </AdConsentProvider>
-      </ListProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <ListProvider>
+          <AdConsentProvider>
+            <AppContent />
+          </AdConsentProvider>
+        </ListProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
+
 
 const styles = StyleSheet.create({
   loadingContainer: {

@@ -104,17 +104,19 @@ export default function EditScreen() {
 
   // Save edited list
   const handleSave = () => {
-    if (!currentList || !title.trim()) return;
+    if (!currentList) return;
+    const cleanTitle = title.trim().slice(0, 255);
+    if (!cleanTitle) return;
 
     const stringItems = items
-      .map((item) => item.text.trim())
+      .map((item) => item.text.trim().slice(0, 5000))
       .filter((text) => text.length > 0);
 
-    const tagValue = tag.trim() || undefined;
+    const tagValue = tag.trim().slice(0, 50) || undefined;
 
     updateList(
       currentList.id,
-      title.trim(),
+      cleanTitle,
       type,
       tagValue,
       stringItems
@@ -122,6 +124,7 @@ export default function EditScreen() {
 
     router.back();
   };
+
 
   // List doesn't exist
   if (!currentList) {

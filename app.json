@@ -13,9 +13,11 @@
       "supportsTablet": true,
       "icon": "./assets/Branding/logo.png",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSUserTrackingUsageDescription": "Listrr uses this identifier to deliver personalized ads tailored to your preferences."
       }
     },
+
     "android": {
       "package": "com.listrr.app",
       "versionCode": 1,

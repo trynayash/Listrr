@@ -71,12 +71,23 @@ export default function AuthScreen() {
       return;
     }
 
+    if (cleanPassword.length > 128) {
+      setErrorMessage('Password must be 128 characters or less');
+      return;
+    }
+
     if (mode === 'signup') {
+      if (username.trim().length > 50) {
+        setErrorMessage('Username must be 50 characters or less');
+        return;
+      }
+
       if (cleanPassword !== confirmPassword.trim()) {
         setErrorMessage('Passwords do not match');
         return;
       }
     }
+
 
     setIsSubmitting(true);
 

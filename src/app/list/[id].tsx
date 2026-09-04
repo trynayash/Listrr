@@ -6,7 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   Pressable,
+  Alert,
+  Platform,
 } from 'react-native';
+
 import {
   useLocalSearchParams,
   useNavigation,
@@ -96,13 +99,36 @@ export default function ListDetailScreen() {
     router.back();
   };
 
-  // Delete list and return to previous screen
+  // Delete list with confirmation and return to previous screen
   const handleDelete = () => {
     if (!currentList) return;
 
-    deleteList(currentList.id);
-    router.back();
+    if (Platform.OS === 'web') {
+      const confirmed = typeof window !== 'undefined' ? window.confirm('Are you sure you want to delete this list?') : true;
+      if (confirmed) {
+        deleteList(currentList.id);
+        router.back();
+      }
+    } else {
+      Alert.alert(
+        'Delete List',
+        'Are you sure you want to delete this list? This cannot be undone.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => {
+              deleteList(currentList.id);
+              router.back();
+            },
+          },
+        ],
+        { cancelable: true }
+      );
+    }
   };
+
 
   // Set header action buttons dynamically
   useLayoutEffect(() => {

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, AppState, AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import { List, ListItem, ListType } from '../types/list';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from './AuthContext';
@@ -282,7 +283,8 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setSyncStatus('connected');
-        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+          setErrorMessage(null);
+        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           setSyncStatus('offline');
         }
       });
@@ -292,6 +294,19 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [currentUserId, isAuthLoading, fetchListsFromDB]);
 
+  // Listen to AppState lifecycle changes: auto-reconnect and re-verify data when foregrounded
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'active' && currentUserId && isSupabaseConfigured) {
+        fetchListsFromDB(false);
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [currentUserId, fetchListsFromDB]);
+
   // Toggle theme mode manually
   const toggleDarkMode = () => setIsDarkMode((prev) => !prev);
 
@@ -300,7 +315,7 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await fetchListsFromDB(true);
   };
 
-  // Add a new list to Supabase with user_id and client-generated UUIDs
+  // Add a new list to Supabase with user_id and client-generated UUIDs (with rollback on failure)
   const addList = async (
     title: string,
     type: ListType,
@@ -309,33 +324,41 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ) => {
     if (!currentUserId) return;
 
+    const cleanTitle = title.trim().slice(0, 255);
+    if (!cleanTitle) return;
+
     const listId = generateUUID();
-    const tagValue = tag?.trim() || 'General';
+    const tagValue = (tag?.trim() || 'General').slice(0, 50);
     const createdAt = new Date().toISOString();
 
-    const optimisticItems: ListItem[] = itemTexts.map((text, idx) => ({
-      id: generateUUID(),
-      listId: listId,
-      text: text.trim(),
-      isCompleted: false,
-      position: idx,
-      createdAt,
-    }));
+    const previousLists = listsRef.current;
+
+    const sanitizedItems: ListItem[] = itemTexts
+      .map((t) => t.trim().slice(0, 5000))
+      .filter((t) => t.length > 0)
+      .map((text, idx) => ({
+        id: generateUUID(),
+        listId: listId,
+        text,
+        isCompleted: false,
+        position: idx,
+        createdAt,
+      }));
 
     const optimisticList: List = {
       id: listId,
       userId: currentUserId,
-      title: title.trim(),
+      title: cleanTitle,
       type,
       tag: tagValue,
       isPinned: false,
       isArchived: false,
       position: 0,
       createdAt,
-      items: optimisticItems,
+      items: sanitizedItems,
     };
 
-    const nextLists = [optimisticList, ...listsRef.current];
+    const nextLists = [optimisticList, ...previousLists];
     setLists(nextLists);
     listsRef.current = nextLists;
     await saveToLocalCache(nextLists);
@@ -351,7 +374,7 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .insert({
           id: listId,
           user_id: currentUserId,
-          title: title.trim(),
+          title: cleanTitle,
           type,
           tag: tagValue,
           is_pinned: false,
@@ -362,8 +385,8 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (listError) throw listError;
 
       // 2. Insert items with explicit UUIDs
-      if (optimisticItems.length > 0) {
-        const itemsToInsert = optimisticItems.map((item) => ({
+      if (sanitizedItems.length > 0) {
+        const itemsToInsert = sanitizedItems.map((item) => ({
           id: item.id,
           list_id: listId,
           text: item.text,
@@ -380,13 +403,16 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       await fetchListsFromDB(false);
     } catch (err: any) {
-      console.error('Error adding list to Supabase:', err);
-      setErrorMessage(err.message);
-      await fetchListsFromDB(false);
+      console.error('Error adding list to Supabase, rolling back:', err);
+      // Roll back to previous snapshot to prevent phantom/unsynced entries
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
+      setErrorMessage(err.message || 'Failed to save list to database.');
     }
   };
 
-  // Update existing list attributes and items
+  // Update existing list attributes and items (with rollback on failure)
   const updateList = async (
     id: string,
     title: string,
@@ -395,25 +421,33 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
     itemTexts: string[] = []
   ) => {
     if (!currentUserId) return;
-    const tagValue = tag?.trim() || 'General';
 
-    const targetList = listsRef.current.find((l) => l.id === id);
-    const updatedItems: ListItem[] = itemTexts.map((text, idx) => {
-      const existing = targetList?.items[idx];
-      return {
-        id: existing && isValidUUID(existing.id) ? existing.id : generateUUID(),
-        listId: id,
-        text: text.trim(),
-        isCompleted: existing?.isCompleted || false,
-        position: idx,
-      };
-    });
+    const cleanTitle = title.trim().slice(0, 255);
+    if (!cleanTitle) return;
 
-    const nextLists = listsRef.current.map((list) => {
+    const tagValue = (tag?.trim() || 'General').slice(0, 50);
+    const previousLists = listsRef.current;
+
+    const targetList = previousLists.find((l) => l.id === id);
+    const updatedItems: ListItem[] = itemTexts
+      .map((t) => t.trim().slice(0, 5000))
+      .filter((t) => t.length > 0)
+      .map((text, idx) => {
+        const existing = targetList?.items[idx];
+        return {
+          id: existing && isValidUUID(existing.id) ? existing.id : generateUUID(),
+          listId: id,
+          text,
+          isCompleted: existing?.isCompleted || false,
+          position: idx,
+        };
+      });
+
+    const nextLists = previousLists.map((list) => {
       if (list.id !== id) return list;
       return {
         ...list,
-        title: title.trim(),
+        title: cleanTitle,
         type,
         tag: tagValue,
         items: updatedItems,
@@ -433,7 +467,7 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { error: listError } = await supabase
         .from('lists')
         .update({
-          title: title.trim(),
+          title: cleanTitle,
           type,
           tag: tagValue,
         })
@@ -468,16 +502,19 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       await fetchListsFromDB(false);
     } catch (err: any) {
-      console.error('Error updating list in Supabase:', err);
-      setErrorMessage(err.message);
-      await fetchListsFromDB(false);
+      console.error('Error updating list in Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
+      setErrorMessage(err.message || 'Failed to update list in database.');
     }
   };
 
-  // Remove a list permanently from database
+  // Remove a list permanently from database (with rollback on failure)
   const deleteList = async (id: string) => {
     if (!currentUserId) return;
-    const nextLists = listsRef.current.filter((list) => list.id !== id);
+    const previousLists = listsRef.current;
+    const nextLists = previousLists.filter((list) => list.id !== id);
     setLists(nextLists);
     listsRef.current = nextLists;
     await saveToLocalCache(nextLists);
@@ -495,17 +532,20 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
     } catch (err: any) {
-      console.error('Error deleting list from Supabase:', err);
-      setErrorMessage(err.message);
-      await fetchListsFromDB(false);
+      console.error('Error deleting list from Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
+      setErrorMessage(err.message || 'Failed to delete list.');
     }
   };
 
-  // Toggle pin status for a specific list
+  // Toggle pin status for a specific list (with rollback on failure)
   const togglePinList = async (id: string) => {
     if (!currentUserId) return;
+    const previousLists = listsRef.current;
     let targetNewPinned = true;
-    const nextLists = listsRef.current.map((list) => {
+    const nextLists = previousLists.map((list) => {
       if (list.id === id) {
         targetNewPinned = !list.isPinned;
         return { ...list, isPinned: targetNewPinned };
@@ -530,16 +570,19 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
     } catch (err: any) {
-      console.error('Error toggling pin in Supabase:', err);
-      await fetchListsFromDB(false);
+      console.error('Error toggling pin in Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
     }
   };
 
-  // Toggle archive status for a specific list
+  // Toggle archive status for a specific list (with rollback on failure)
   const toggleArchiveList = async (id: string) => {
     if (!currentUserId) return;
+    const previousLists = listsRef.current;
     let targetNewArchived = true;
-    const nextLists = listsRef.current.map((list) => {
+    const nextLists = previousLists.map((list) => {
       if (list.id === id) {
         targetNewArchived = !list.isArchived;
         return { ...list, isArchived: targetNewArchived };
@@ -564,17 +607,20 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
     } catch (err: any) {
-      console.error('Error toggling archive in Supabase:', err);
-      await fetchListsFromDB(false);
+      console.error('Error toggling archive in Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
     }
   };
 
-  // Toggle checklist item completion status in database
+  // Toggle checklist item completion status in database (with rollback on failure)
   const toggleItemComplete = async (listId: string, itemId: string) => {
     if (!currentUserId) return;
+    const previousLists = listsRef.current;
     let targetNewCompleted: boolean | null = null;
 
-    const nextLists = listsRef.current.map((list) => {
+    const nextLists = previousLists.map((list) => {
       if (list.id !== listId) return list;
       return {
         ...list,
@@ -607,21 +653,24 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
     } catch (err: any) {
-      console.error('Error toggling item completion in Supabase:', err);
-      await fetchListsFromDB(false);
+      console.error('Error toggling item completion in Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
     }
   };
 
-  // Append a single item entry to an existing list in database
+  // Append a single item entry to an existing list in database (with rollback on failure)
   const addItemToList = async (listId: string, text: string) => {
     if (!currentUserId) return;
-    const trimmed = text.trim();
+    const trimmed = text.trim().slice(0, 5000);
     if (!trimmed) return;
 
+    const previousLists = listsRef.current;
     const newItemId = generateUUID();
     let nextPosition = 0;
 
-    const nextLists = listsRef.current.map((list) => {
+    const nextLists = previousLists.map((list) => {
       if (list.id !== listId) return list;
       nextPosition = list.items.length;
       return {
@@ -660,14 +709,18 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (error) throw error;
       await fetchListsFromDB(false);
     } catch (err: any) {
-      console.error('Error adding item to Supabase:', err);
-      await fetchListsFromDB(false);
+      console.error('Error adding item to Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
     }
   };
 
-  // Reorder lists and sync position index to database
+  // Reorder lists and sync position index to database (atomic batching with rollback)
   const reorderLists = async (newLists: List[]) => {
     if (!currentUserId) return;
+
+    const previousLists = listsRef.current;
 
     const updated = newLists.map((item, index) => ({
       ...item,
@@ -683,20 +736,46 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      const validUpdates = updated
-        .filter((l) => isValidUUID(l.id))
-        .map((list, index) =>
-          supabase
-            .from('lists')
-            .update({ position: index })
-            .eq('id', list.id)
-            .eq('user_id', currentUserId)
-        );
-      await Promise.all(validUpdates);
+      const validLists = updated.filter((l) => isValidUUID(l.id));
+      const ordersPayload = validLists.map((l) => ({ id: l.id, position: l.position }));
+
+      // 1. Attempt atomic database-level batch update via RPC
+      let rpcSucceeded = false;
+      try {
+        const { error: rpcError } = await supabase.rpc('reorder_user_lists', {
+          p_orders: ordersPayload,
+        });
+        if (!rpcError) {
+          rpcSucceeded = true;
+        }
+      } catch {
+        // Fall back to chunked updates
+      }
+
+      // 2. Chunked sequential fallback if RPC is not yet registered
+      if (!rpcSucceeded) {
+        const chunkSize = 5;
+        for (let i = 0; i < validLists.length; i += chunkSize) {
+          const chunk = validLists.slice(i, i + chunkSize);
+          await Promise.all(
+            chunk.map((list) =>
+              supabase
+                .from('lists')
+                .update({ position: list.position })
+                .eq('id', list.id)
+                .eq('user_id', currentUserId)
+            )
+          );
+        }
+      }
     } catch (err: any) {
-      console.error('Error syncing reordered lists to Supabase:', err);
+      console.error('Error syncing reordered lists to Supabase, rolling back:', err);
+      setLists(previousLists);
+      listsRef.current = previousLists;
+      await saveToLocalCache(previousLists);
     }
   };
+
 
   return (
     <ListContext.Provider
