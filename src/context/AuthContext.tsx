@@ -376,7 +376,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // 3. Clear cached storage completely
       try {
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+        const AsyncStorage = require('../lib/safeAsyncStorage').default;
         await AsyncStorage.removeItem(`@listrr_cached_lists_v2_${userId}`);
         await AsyncStorage.removeItem('@listrr_cached_lists_v2_guest');
       } catch (storageErr) {

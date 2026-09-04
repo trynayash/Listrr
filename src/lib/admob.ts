@@ -1,12 +1,9 @@
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { isExpoGo } from './env';
 
 // Expo Go does not include the native AdMob module (it ships no custom native code),
 // so react-native-google-mobile-ads must never be loaded while running inside it —
-// importing/using it there crashes the app on launch. A dev client or standalone
-// build reports the same executionEnvironment as Expo Go, so appOwnership is the
-// only reliable signal to tell them apart.
-export const isExpoGo = Constants.appOwnership === 'expo';
+// importing/using it there crashes the app on launch.
 export const isAdMobSupportedPlatform =
   (Platform.OS === 'ios' || Platform.OS === 'android') && !isExpoGo;
 

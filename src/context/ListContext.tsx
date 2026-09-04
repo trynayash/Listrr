@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useColorScheme, AppState, AppStateStatus } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../lib/safeAsyncStorage';
 
 import { List, ListItem, ListType } from '../types/list';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';

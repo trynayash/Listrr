@@ -1,7 +1,9 @@
 import 'react-native-url-polyfill/auto';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './safeAsyncStorage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+
+const authStorage = Platform.OS === 'web' ? undefined : AsyncStorage;
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -76,7 +78,7 @@ export const supabase =
     supabaseAnonKey || 'placeholder-key',
     {
       auth: {
-        storage: Platform.OS !== 'web' ? AsyncStorage : undefined,
+        storage: authStorage,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
