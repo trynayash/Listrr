@@ -1,26 +1,31 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Platform, StyleProp, ViewStyle } from 'react-native';
-import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
+import { View, StyleSheet, StyleProp, ViewStyle } from 'react-native';
+import type { BannerAdSize as BannerAdSizeType } from 'react-native-google-mobile-ads';
 import { AdUnitIds, isAdMobSupportedPlatform } from '../lib/admob';
 import { useAdConsent } from '../context/AdConsentContext';
 import { useLists } from '../context/ListContext';
 
+// Loaded only when a real native AdMob module is available (see admob.ts) — Expo Go
+// does not include this native module and importing it there crashes the app.
+const GoogleMobileAds = isAdMobSupportedPlatform
+  ? (require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads'))
+  : null;
+const BannerAd = GoogleMobileAds?.BannerAd;
+const BannerAdSize = GoogleMobileAds?.BannerAdSize;
+
 interface AdBannerProps {
-  size?: BannerAdSize | string;
+  size?: BannerAdSizeType | string;
   style?: StyleProp<ViewStyle>;
 }
 
-export const AdBanner: React.FC<AdBannerProps> = ({
-  size = BannerAdSize.ANCHORED_ADAPTIVE_BANNER,
-  style,
-}) => {
+export const AdBanner: React.FC<AdBannerProps> = ({ size, style }) => {
   const { isConsentReady, canPersonalizeAds } = useAdConsent();
   const { isDarkMode } = useLists();
   const [adLoaded, setAdLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
 
-  // If not on iOS/Android or if ad failed to load, do not render broken containers
-  if (!isAdMobSupportedPlatform || hasError) {
+  // If not on iOS/Android, running in Expo Go, or if ad failed to load, do not render broken containers
+  if (!isAdMobSupportedPlatform || hasError || !BannerAd || !BannerAdSize) {
     return null;
   }
 
@@ -43,7 +48,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
       {isConsentReady && (
         <BannerAd
           unitId={adUnitId}
-          size={size}
+          size={size ?? BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
           requestOptions={{
             requestNonPersonalizedAdsOnly: !canPersonalizeAds,
           }}

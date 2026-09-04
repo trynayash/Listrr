@@ -88,6 +88,22 @@ npx expo start
 ```
 Scan the QR code displayed in the terminal using the **Expo Go** app on Android or the **Camera** app on iOS.
 
+> **⚠️ Expo Go limitations for this project:**
+> - **SDK version mismatch:** This project targets Expo SDK 57, but the Expo Go app distributed on the App Store / Play Store currently only supports **SDK 54** (Apple has been slow to approve Expo's newer Expo Go submissions). Scanning the QR code with the store version of Expo Go will show *"Project is incompatible with this version of Expo Go."* To test SDK 57 in Expo Go, install the matching client via `npx expo start` and pressing `s` to switch to a dev build, or download it for the iOS Simulator from [expo.dev/go](https://expo.dev/go), or run `eas go` to get a TestFlight build for a real iOS device.
+> - **AdMob does not run in Expo Go at all:** `react-native-google-mobile-ads` ships custom native code that Expo Go does not include, regardless of SDK version. The app code detects Expo Go (via `Constants.appOwnership`) and safely no-ops ads there instead of crashing, but you will **never see real/test ads** until you run a **development build** (see below).
+
+### Option E: Run on Physical Phone/Emulator with a Development Build (required to test AdMob)
+Since this app depends on native modules (AdMob) that Expo Go can't load, use a development build instead:
+```bash
+npx expo install expo-dev-client
+eas build --profile development --platform android   # or ios
+```
+Install the resulting build on your device/emulator, then run:
+```bash
+npx expo start --dev-client
+```
+and scan the QR code from that custom dev client. This gives full native module support (ads, tracking transparency, etc.) with the same fast-refresh workflow as Expo Go.
+
 ---
 
 ## Part 3: Google Play Store (Android) Release Guide

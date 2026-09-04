@@ -1,12 +1,16 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { Platform } from 'react-native';
-import {
-  AdsConsent,
-  AdsConsentStatus,
-  AdsConsentPrivacyOptionsRequirementStatus,
-} from 'react-native-google-mobile-ads';
 import * as TrackingTransparency from 'expo-tracking-transparency';
 import { initializeMobileAds, isAdMobSupportedPlatform } from '../lib/admob';
+
+// Loaded only when a real native AdMob module is available (see admob.ts) — Expo Go
+// does not include this native module and importing it there crashes the app.
+const GoogleMobileAds = isAdMobSupportedPlatform
+  ? (require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads'))
+  : null;
+const AdsConsent = GoogleMobileAds?.AdsConsent;
+const AdsConsentStatus = GoogleMobileAds?.AdsConsentStatus;
+const AdsConsentPrivacyOptionsRequirementStatus = GoogleMobileAds?.AdsConsentPrivacyOptionsRequirementStatus;
 
 interface AdConsentContextType {
   isConsentReady: boolean;
@@ -32,7 +36,7 @@ export const AdConsentProvider = ({ children }: { children: ReactNode }) => {
   const [canPersonalizeAds, setCanPersonalizeAds] = useState<boolean>(false);
 
   const initConsentFlow = useCallback(async () => {
-    if (!isAdMobSupportedPlatform) {
+    if (!isAdMobSupportedPlatform || !AdsConsent || !AdsConsentStatus || !AdsConsentPrivacyOptionsRequirementStatus) {
       setIsConsentReady(true);
       return;
     }
@@ -97,7 +101,7 @@ export const AdConsentProvider = ({ children }: { children: ReactNode }) => {
 
   // Open privacy options form (for European/UK users to alter ad choices in Profile screen)
   const openPrivacyOptions = useCallback(async (): Promise<boolean> => {
-    if (!isAdMobSupportedPlatform) {
+    if (!isAdMobSupportedPlatform || !AdsConsent || !AdsConsentStatus) {
       return false;
     }
 

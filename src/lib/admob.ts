@@ -1,30 +1,48 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import mobileAds, {
-  TestIds,
-  InterstitialAd,
-  AdEventType,
-  MaxAdContentRating,
-} from 'react-native-google-mobile-ads';
 
-export const isAdMobSupportedPlatform = Platform.OS === 'ios' || Platform.OS === 'android';
+// Expo Go does not include the native AdMob module (it ships no custom native code),
+// so react-native-google-mobile-ads must never be loaded while running inside it —
+// importing/using it there crashes the app on launch. A dev client or standalone
+// build reports the same executionEnvironment as Expo Go, so appOwnership is the
+// only reliable signal to tell them apart.
+export const isExpoGo = Constants.appOwnership === 'expo';
+export const isAdMobSupportedPlatform =
+  (Platform.OS === 'ios' || Platform.OS === 'android') && !isExpoGo;
+
+const GoogleMobileAds = isAdMobSupportedPlatform
+  ? (require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads'))
+  : null;
+
+const mobileAds = GoogleMobileAds?.default;
+const TestIds = GoogleMobileAds?.TestIds;
+const InterstitialAd = GoogleMobileAds?.InterstitialAd;
+const AdEventType = GoogleMobileAds?.AdEventType;
+const MaxAdContentRating = GoogleMobileAds?.MaxAdContentRating;
 
 // Ad Unit IDs with automatic test ID fallback for safety and development
 export const AdUnitIds = {
-  banner: Platform.select({
-    ios: process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID || TestIds.BANNER,
-    android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID || TestIds.BANNER,
-    default: TestIds.BANNER,
-  }),
-  interstitial: Platform.select({
-    ios: process.env.EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL_ID || TestIds.INTERSTITIAL,
-    android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID || TestIds.INTERSTITIAL,
-    default: TestIds.INTERSTITIAL,
-  }),
-  rewarded: Platform.select({
-    ios: process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_ID || TestIds.REWARDED,
-    android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID || TestIds.REWARDED,
-    default: TestIds.REWARDED,
-  }),
+  banner: isAdMobSupportedPlatform
+    ? Platform.select({
+        ios: process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID || TestIds!.BANNER,
+        android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID || TestIds!.BANNER,
+        default: TestIds!.BANNER,
+      })
+    : undefined,
+  interstitial: isAdMobSupportedPlatform
+    ? Platform.select({
+        ios: process.env.EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL_ID || TestIds!.INTERSTITIAL,
+        android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID || TestIds!.INTERSTITIAL,
+        default: TestIds!.INTERSTITIAL,
+      })
+    : undefined,
+  rewarded: isAdMobSupportedPlatform
+    ? Platform.select({
+        ios: process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_ID || TestIds!.REWARDED,
+        android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID || TestIds!.REWARDED,
+        default: TestIds!.REWARDED,
+      })
+    : undefined,
 };
 
 let isInitialized = false;
@@ -33,7 +51,7 @@ let isInitialized = false;
  * Configure and initialize Google Mobile Ads SDK safely
  */
 export async function initializeMobileAds(): Promise<boolean> {
-  if (!isAdMobSupportedPlatform) {
+  if (!isAdMobSupportedPlatform || !mobileAds || !MaxAdContentRating) {
     return false;
   }
 
@@ -69,7 +87,7 @@ const INTERSTITIAL_COOLDOWN_MS = 60 * 1000; // 60 seconds
  */
 export function showInterstitialAd(nonPersonalizedOnly: boolean = false): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!isAdMobSupportedPlatform) {
+    if (!isAdMobSupportedPlatform || !InterstitialAd || !AdEventType) {
       resolve(false);
       return;
     }
