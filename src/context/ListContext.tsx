@@ -216,11 +216,17 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setErrorMessage(null);
       }
     } catch (err: any) {
-      console.error('Error fetching user data from Supabase:', err);
       setSyncStatus('error');
       if (err?.code === '42703' || String(err?.message).includes('lists.user_id does not exist')) {
+        console.error('Error fetching user data from Supabase:', err);
         setErrorMessage('Database migration required: Please run supabase/schema.sql in your Supabase SQL editor.');
+      } else if (err?.code === 'PGRST303' || String(err?.message).toLowerCase().includes('jwt issued at future')) {
+        // The server rejected our auth token because its issued-at time is ahead of
+        // its clock — this is a device clock skew problem, not a data/query bug.
+        console.warn('[Sync] Rejected: this device\'s clock is out of sync with the server (JWT issued in the future).');
+        setErrorMessage('Your device\'s date & time appears incorrect. Enable automatic date & time in Settings, then reopen the app.');
       } else {
+        console.error('Error fetching user data from Supabase:', err);
         setErrorMessage(err.message || 'Failed to fetch your lists from database');
       }
       // Load cache as fallback

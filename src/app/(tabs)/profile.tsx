@@ -55,6 +55,7 @@ export default function ProfileScreen() {
     lists,
     isDarkMode,
     syncStatus,
+    errorMessage,
     toggleDarkMode,
     refreshLists,
     isLoading,
@@ -420,6 +421,11 @@ export default function ProfileScreen() {
             </Text>
           </View>
         </View>
+        {syncStatus === 'error' && errorMessage && (
+          <Text style={[styles.syncErrorHint, dynamicStyles.textSecondary]}>
+            {errorMessage}
+          </Text>
+        )}
         <View style={[styles.divider, dynamicStyles.divider]} />
         <TouchableOpacity
           style={styles.syncBtnRow}
@@ -743,6 +749,7 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 15 },
   statusPill: { flexDirection: 'row', alignItems: 'center' },
   statusDot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+  syncErrorHint: { fontSize: 12, paddingBottom: 8, lineHeight: 16 },
   syncBtnRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6 },
   syncBtnText: { fontSize: 15, fontWeight: '600' },
   signOutRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 },
